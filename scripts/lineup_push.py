@@ -48,8 +48,8 @@ def current_match():
             opp = away if home["id"] == VILLA_FD else home
             return (f"fd{m['id']}", home.get("shortName") or home["name"], away.get("shortName") or away["name"],
                     opp.get("shortName") or opp["name"], opp["name"], ko)
-    # FA Cup / League Cup aren't in football-data.org's free tier - use ESPN.
-    for slug in ("eng.fa", "eng.league_cup"):
+    # Fallback via ESPN: FA Cup, League Cup and European ties.
+    for slug in ("eng.fa", "eng.league_cup", "uefa.champions", "uefa.europa"):
         try:
             r = httpx.get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/teams/{VILLA_ESPN}/schedule", timeout=30)
             r.raise_for_status()
