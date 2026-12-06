@@ -102,6 +102,8 @@ def send_push(title, body, collapse_id):
 
 
 def main():
+    if os.environ.get("TEST_PUSH") == "true":
+        sys.exit(0 if send_push("Lineup push test", "Server push is working.", "lineup-test") else "Test push failed")
     SENT_DIR.mkdir(exist_ok=True)
     match, ko = current_match()
     if not match:

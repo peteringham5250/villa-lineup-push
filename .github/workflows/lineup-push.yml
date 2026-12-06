@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "*/5 10-20 * * *"   # every 5 min, 10:00-20:55 UTC (covers all kick-offs)
   workflow_dispatch:
+    inputs:
+      test_push:
+        description: Send a test notification
+        type: boolean
+        default: false
 concurrency: lineup-push
 jobs:
   push:
@@ -27,6 +32,7 @@ jobs:
           APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
           APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
           DEVICE_TOKENS: ${{ secrets.DEVICE_TOKENS }}
+          TEST_PUSH: ${{ inputs.test_push }}
           APNS_ENV: ${{ vars.APNS_ENV || 'sandbox' }}
       - name: Save sent markers
         if: always() && hashFiles('.sent/*') != ''
