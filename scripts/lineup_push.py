@@ -16,7 +16,7 @@ TOKENS = [t.strip() for t in os.environ["DEVICE_TOKENS"].split(",") if t.strip()
 BUNDLE_ID = os.environ.get("BUNDLE_ID", "com.peteringham.VillaInghamTicketsSync")
 APNS_HOST = "api.sandbox.push.apple.com" if os.environ.get("APNS_ENV", "sandbox") == "sandbox" else "api.push.apple.com"
 
-VILLA_FD, VILLA_AF = 58, 66
+VILLA_FD, VILLA_AF, VILLA_ESPN = 58, 66, 362
 EARLY, LATE = 90 * 60, 20 * 60       # check from 90 min before kick-off to 20 min after
 SENT_DIR = pathlib.Path(".sent")
 ALIASES = {"man city": "manchester city", "man utd": "manchester united", "man united": "manchester united",
@@ -29,7 +29,13 @@ def now():
     return dt.datetime.now(dt.timezone.utc)
 
 
+def in_window(ko):
+    delta = (ko - now()).total_seconds()
+    return -LATE <= delta <= EARLY
+
+
 def current_match():
+    """Returns (key, home_name, away_name, opponent_name, opponent_full, kickoff) or None."""
     today = now().date()
     r = httpx.get(f"https://api.football-data.org/v4/teams/{VILLA_FD}/matches",
                   params={"dateFrom": str(today - dt.timedelta(days=1)), "dateTo": str(today + dt.timedelta(days=1))},
@@ -37,10 +43,30 @@ def current_match():
     r.raise_for_status()
     for m in r.json().get("matches", []):
         ko = dt.datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00"))
-        delta = (ko - now()).total_seconds()
-        if -LATE <= delta <= EARLY:
-            return m, ko
-    return None, None
+        if in_window(ko):
+            home, away = m["homeTeam"], m["awayTeam"]
+            opp = away if home["id"] == VILLA_FD else home
+            return (f"fd{m['id']}", home.get("shortName") or home["name"], away.get("shortName") or away["name"],
+                    opp.get("shortName") or opp["name"], opp["name"], ko)
+    # FA Cup / League Cup aren't in football-data.org's free tier - use ESPN.
+    for slug in ("eng.fa", "eng.league_cup"):
+        try:
+            r = httpx.get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/teams/{VILLA_ESPN}/schedule", timeout=30)
+            r.raise_for_status()
+        except httpx.HTTPError as e:
+            print(f"ESPN {slug} failed: {e}")
+            continue
+        for e in r.json().get("events", []):
+            ko = dt.datetime.strptime(e["date"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.timezone.utc)
+            if not in_window(ko):
+                continue
+            comps = {c["homeAway"]: c["team"] for c in e["competitions"][0]["competitors"]}
+            home, away = comps["home"], comps["away"]
+            opp = away if "Villa" in home.get("displayName", "") else home
+            return (f"espn{e['id']}", home.get("shortDisplayName") or home["displayName"],
+                    away.get("shortDisplayName") or away["displayName"],
+                    opp.get("shortDisplayName") or opp["displayName"], opp["displayName"], ko)
+    return None
 
 
 def af_get(path, **params):
@@ -106,19 +132,16 @@ def main():
     if os.environ.get("TEST_PUSH") == "true":
         sys.exit(0 if send_push("Lineup push test", "Server push is working.", "lineup-test") else "Test push failed")
     SENT_DIR.mkdir(exist_ok=True)
-    match, ko = current_match()
-    if not match:
+    found = current_match()
+    if not found:
         print("No Villa match in the lineup window.")
         return
-    marker = SENT_DIR / str(match["id"])
+    key, home_name, away_name, opp_name, opp_full, ko = found
+    marker = SENT_DIR / key
     if marker.exists():
         print("Lineup already pushed for this match.")
         return
-    home, away = match["homeTeam"], match["awayTeam"]
-    villa_home = home["id"] == VILLA_FD
-    opp = (away if villa_home else home)
-    opp_name = opp.get("shortName") or opp["name"]
-    fid = fixture_id(opp_name, ko) or fixture_id(opp["name"], ko)
+    fid = fixture_id(opp_name, ko) or fixture_id(opp_full, ko)
     if not fid:
         print(f"Could not resolve API-Football id for {opp_name}")
         return
@@ -126,7 +149,7 @@ def main():
     if not teams:
         print("Lineup not published yet.")
         return
-    title = f"Lineup: {home['shortName'] or home['name']} v {away['shortName'] or away['name']}"
+    title = f"Lineup: {home_name} v {away_name}"
     if send_push(title, format_lineup(teams), f"lineup-{fid}"):
         marker.write_text(json.dumps({"fixture": fid, "sent": now().isoformat()}))
         print("Pushed.")
