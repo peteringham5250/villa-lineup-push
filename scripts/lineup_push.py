@@ -89,7 +89,8 @@ def format_lineup(teams):
 def send_push(title, body, collapse_id):
     token = jwt.encode({"iss": APNS_TEAM_ID, "iat": int(time.time())}, APNS_KEY,
                        algorithm="ES256", headers={"kid": APNS_KEY_ID})
-    payload = {"aps": {"alert": {"title": title, "body": body}, "sound": "default", "thread-id": "lineups"}}
+    payload = {"aps": {"alert": {"title": title, "body": body}, "sound": "default", "thread-id": "lineups",
+                       "interruption-level": "time-sensitive"}}
     ok = False
     with httpx.Client(http2=True, timeout=30) as client:
         for device in TOKENS:
