@@ -1,0 +1,36 @@
+name: Lineup push
+on:
+  schedule:
+    - cron: "*/5 10-20 * * *"   # every 5 min, 10:00-20:55 UTC (covers all kick-offs)
+  workflow_dispatch:
+concurrency: lineup-push
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "httpx[http2]" pyjwt cryptography
+      - name: Restore already-sent markers
+        uses: actions/cache/restore@v4
+        with:
+          path: .sent
+          key: lineup-sent-none
+          restore-keys: lineup-sent-
+      - name: Push lineup if published
+        run: python scripts/lineup_push.py
+        env:
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
+          DEVICE_TOKENS: ${{ secrets.DEVICE_TOKENS }}
+          APNS_ENV: ${{ vars.APNS_ENV || 'sandbox' }}
+      - name: Save sent markers
+        if: always() && hashFiles('.sent/*') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .sent
+          key: lineup-sent-${{ github.run_id }}
