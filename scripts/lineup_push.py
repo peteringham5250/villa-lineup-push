@@ -22,7 +22,7 @@ SENT_DIR = pathlib.Path(".sent")
 ALIASES = {"man city": "manchester city", "man utd": "manchester united", "man united": "manchester united",
            "spurs": "tottenham", "wolves": "wolverhampton", "nottingham": "nottingham forest",
            "brighton hove": "brighton", "psg": "paris saint germain", "ipswich town": "ipswich",
-           "coventry city": "coventry", "leeds united": "leeds"}
+           "coventry city": "coventry", "leeds united": "leeds", "dortmund": "borussia dortmund"}
 
 
 def now():
@@ -85,7 +85,7 @@ def opponent_team_id(name):
                not any(n.endswith(s) for s in (" ii", " b", " w", " women"))
     pool = [e for e in pool if senior(e)] or pool
     pool = [e for e in pool if e["team"].get("country") == "England"] or pool
-    pool.sort(key=lambda e: len(e["team"]["name"]))
+    pool.sort(key=lambda e: (e["team"]["name"].lower() != term.lower(), len(e["team"]["name"])))
     return pool[0]["team"]["id"] if pool else None
 
 
